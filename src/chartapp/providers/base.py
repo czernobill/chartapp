@@ -20,6 +20,8 @@ class FetchResult:
     actions: tuple[CorporateAction, ...] = ()
     clipped_start: datetime | None = None
     """Gesetzt, wenn der Anfang wegen eines Anbieter-Limits nach hinten verschoben wurde."""
+    split_adjusted: bool = True
+    """True, wenn die Kurse schon split-bereinigt kommen (Yahoo; Krypto kennt keine Splits)."""
 
 
 class MarketDataProvider(Protocol):
