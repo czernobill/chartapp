@@ -10,3 +10,4 @@ htmlcov/
 *.duckdb
 *.duckdb.wal
 .env
+*.tar
