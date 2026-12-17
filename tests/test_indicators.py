@@ -10,6 +10,7 @@ from chartapp.domain import DomainError
 from chartapp.indicators import (
     INDICATORS,
     awesome_oscillator,
+    awesome_oscillator_pct,
     compute,
     ema,
     macd,
@@ -66,6 +67,13 @@ def test_awesome_oscillator_by_hand() -> None:
     hi = np.array([2, 3, 4, 5, 6.0])
     lo = np.array([0, 1, 2, 3, 4.0])
     same(awesome_oscillator(hi, lo, fast=2, slow=3), [NAN, NAN, 0.5, 0.5, 0.5])
+
+
+def test_awesome_oscillator_percent_by_hand() -> None:
+    hi = np.array([2, 3, 4, 5, 6.0])
+    lo = np.array([0, 1, 2, 3, 4.0])
+    # median 1..5; SMA2 - SMA3 = 0.5; relativ zu SMA3 (2, 3, 4) in Prozent
+    same(awesome_oscillator_pct(hi, lo, fast=2, slow=3), [NAN, NAN, 25, 50 / 3, 12.5])
 
 
 # --- Abgleich mit unabhängigen pandas-Referenzen ---------------------------
@@ -131,6 +139,14 @@ def test_awesome_oscillator_matches_pandas_reference() -> None:
     med = (pd.Series(HIGH) + pd.Series(LOW)) / 2
     ref = med.rolling(5).mean() - med.rolling(34).mean()
     same(awesome_oscillator(HIGH, LOW), list(ref))
+
+
+def test_awesome_oscillator_percent_matches_the_users_pandas_formula() -> None:
+    df = pd.DataFrame({"High": HIGH, "Low": LOW})
+    median_price = (df["High"] + df["Low"]) / 2
+    ref = (median_price.rolling(5).mean() - median_price.rolling(34).mean()) / \
+        median_price.rolling(34).mean() * 100
+    same(awesome_oscillator_pct(HIGH, LOW), list(ref))
 
 
 # --- Eigenschaften ---------------------------------------------------------
@@ -201,8 +217,9 @@ def test_compute_returns_named_lines_with_none_for_warmup() -> None:
     assert isinstance(out["macd"][-1], float)
     assert set(compute("stoch", bars)) == {"k", "d"}
     assert set(compute("ao", bars)) == {"ao"}
+    assert set(compute("ao_pct", bars)) == {"ao_pct"}
     assert compute("sma", bars, period=3)["sma"][2] == pytest.approx(2.0)
-    assert set(INDICATORS) == {"sma", "ema", "macd", "rsi", "stoch", "ao"}
+    assert set(INDICATORS) == {"sma", "ema", "macd", "rsi", "stoch", "ao", "ao_pct"}
 
 
 def test_compute_rejects_unknown_indicator_and_parameters() -> None:

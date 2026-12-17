@@ -108,6 +108,18 @@ def awesome_oscillator(high: Arr, low: Arr, fast: int = 5, slow: int = 34) -> Ar
     return sma(median, fast) - sma(median, slow)
 
 
+def awesome_oscillator_pct(high: Arr, low: Arr, fast: int = 5, slow: int = 34) -> Arr:
+    """Awesome Oscillator relativ zum langsamen Durchschnitt, in Prozent.
+
+    (SMA(fast) - SMA(slow)) / SMA(slow) * 100 des Medianpreises; damit sind Werte über
+    Ticker und Jahrzehnte hinweg vergleichbar.
+    """
+    median = (np.asarray(high, dtype=float) + np.asarray(low, dtype=float)) / 2
+    slow_line = sma(median, slow)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return (sma(median, fast) - slow_line) / slow_line * 100
+
+
 # --- Registry -------------------------------------------------------------
 
 Lines = dict[str, list[float | None]]
@@ -151,8 +163,14 @@ def _ao(bars: Sequence[Bar], fast: int = 5, slow: int = 34) -> Lines:
     return _lines(ao=awesome_oscillator(h, lo, fast, slow))
 
 
+def _ao_pct(bars: Sequence[Bar], fast: int = 5, slow: int = 34) -> Lines:
+    h, lo, _ = _arrays(bars)
+    return _lines(ao_pct=awesome_oscillator_pct(h, lo, fast, slow))
+
+
 INDICATORS: Mapping[str, Callable[..., Lines]] = {
     "sma": _sma, "ema": _ema, "macd": _macd, "rsi": _rsi, "stoch": _stoch, "ao": _ao,
+    "ao_pct": _ao_pct,
 }
 
 
