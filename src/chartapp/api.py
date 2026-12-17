@@ -1,0 +1,239 @@
+"""Schicht 6: FastAPI-Backend, einzige Schnittstelle zur Oberfläche.
+
+Zeiten sind Unix-Sekunden (UTC), wie sie TradingView Lightweight Charts erwartet.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from collections.abc import AsyncIterator, Callable, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Protocol
+
+from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from chartapp.domain import Bar, DomainError, Instrument, Interval
+from chartapp.errors import ChartAppError, ProviderError, SymbolNotFound
+from chartapp.service import ChartService
+
+DEV_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
+
+
+class LiveSource(Protocol):
+    def stream(self, symbol: str, interval: Interval) -> AsyncIterator[Bar]: ...
+
+
+class BarOut(BaseModel):
+    time: int
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float | None
+
+
+class BarsOut(BaseModel):
+    symbol: str
+    interval: str
+    currency: str
+    name: str
+    bars: list[BarOut]
+
+
+class InstrumentOut(BaseModel):
+    symbol: str
+    name: str
+    asset_class: str
+    currency: str
+    exchange: str
+    source: str
+
+
+class IndicatorOut(BaseModel):
+    symbol: str
+    interval: str
+    name: str
+    time: list[int]
+    lines: dict[str, list[float | None]]
+
+
+class PointOut(BaseModel):
+    time: int
+    value: float
+
+
+class OverlayLineOut(BaseModel):
+    symbol: str
+    currency: str
+    base: float
+    points: list[PointOut]
+
+
+class OverlayOut(BaseModel):
+    start: int | None
+    mixed_currencies: bool
+    lines: list[OverlayLineOut]
+
+
+class ReportOut(BaseModel):
+    fetched: dict[str, int]
+    errors: dict[str, str]
+
+
+class SymbolIn(BaseModel):
+    symbol: str
+
+
+class SymbolsIn(BaseModel):
+    symbols: list[str]
+
+
+def _bar(b: Bar) -> BarOut:
+    return BarOut(time=int(b.ts.timestamp()), open=b.open, high=b.high, low=b.low,
+                  close=b.close, volume=b.volume)
+
+
+def _inst(source: str, i: Instrument) -> InstrumentOut:
+    return InstrumentOut(symbol=i.symbol, name=i.name, asset_class=i.asset_class.value,
+                         currency=i.currency, exchange=i.exchange, source=source)
+
+
+def _when(sec: int | None) -> datetime | None:
+    return None if sec is None else datetime.fromtimestamp(sec, tz=UTC)
+
+
+def create_app(service: ChartService, live: LiveSource | None = None,
+               frontend_dir: Path | None = None,
+               origins: Sequence[str] = DEV_ORIGINS) -> FastAPI:
+    app = FastAPI(title="chartapp", version="0.1.0")
+    app.add_middleware(CORSMiddleware, allow_origins=list(origins), allow_methods=["*"],
+                       allow_headers=["*"])
+    lock = threading.Lock()
+
+    def locked[T](fn: Callable[[], T]) -> T:
+        # DuckDB-Verbindung und Caches sind nicht threadsicher: eine Anfrage nach der anderen.
+        with lock:
+            return fn()
+
+    def error(status: int) -> Callable[[Request, Exception], JSONResponse]:
+        def handler(_: Request, exc: Exception) -> JSONResponse:
+            return JSONResponse({"detail": str(exc)}, status_code=status)
+        return handler
+
+    app.add_exception_handler(SymbolNotFound, error(404))
+    app.add_exception_handler(DomainError, error(422))
+    app.add_exception_handler(ProviderError, error(502))
+    app.add_exception_handler(ChartAppError, error(400))
+
+    @app.get("/api/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/api/bars")
+    def bars(symbol: str, interval: str, from_: int | None = Query(None, alias="from"),
+             to: int | None = None, limit: int | None = Query(None, ge=1),
+             adjust: str = "split", currency: str = "native") -> BarsOut:
+        iv = Interval.parse(interval)
+        s = locked(lambda: service.bars(symbol, iv, _when(from_), _when(to), adjust, currency))
+        rows = s.bars[-limit:] if limit else s.bars
+        return BarsOut(symbol=s.instrument.symbol, interval=iv.value,
+                       currency=s.instrument.currency, name=s.instrument.name,
+                       bars=[_bar(b) for b in rows])
+
+    @app.get("/api/indicators")
+    def indicators(symbol: str, interval: str, name: str, params: str = "{}",
+                   adjust: str = "split", currency: str = "native") -> IndicatorOut:
+        iv = Interval.parse(interval)
+        try:
+            parsed: Any = json.loads(params)
+        except json.JSONDecodeError as exc:
+            raise DomainError(f"params ist kein gültiges JSON: {exc}") from None
+        if not isinstance(parsed, dict):
+            raise DomainError("params muss ein JSON-Objekt sein")
+        s, lines = locked(lambda: service.indicator(symbol, iv, name, parsed, adjust=adjust,
+                                                    currency=currency))
+        return IndicatorOut(symbol=s.instrument.symbol, interval=iv.value, name=name,
+                            time=[int(b.ts.timestamp()) for b in s.bars], lines=lines)
+
+    @app.get("/api/overlay")
+    def overlay(symbols: str, interval: str, from_: int | None = Query(None, alias="from"),
+                to: int | None = None, currency: str = "native",
+                adjust: str = "split") -> OverlayOut:
+        iv = Interval.parse(interval)
+        syms = [s for s in symbols.split(",") if s.strip()]
+        res = locked(lambda: service.overlay(syms, iv, _when(from_), _when(to), currency,
+                                             adjust))
+        return OverlayOut(
+            start=None if res.start is None else int(res.start.timestamp()),
+            mixed_currencies=res.mixed_currencies,
+            lines=[OverlayLineOut(symbol=line.symbol, currency=line.currency, base=line.base,
+                                  points=[PointOut(time=int(t.timestamp()), value=v)
+                                          for t, v in line.points])
+                   for line in res.lines])
+
+    @app.get("/api/instruments/search")
+    def search(q: str, limit: int = Query(10, ge=1, le=50)) -> list[InstrumentOut]:
+        return [_inst(src, i) for src, i in locked(lambda: service.search(q, limit))]
+
+    @app.get("/api/instruments/{symbol}")
+    def instrument(symbol: str) -> InstrumentOut:
+        inst = locked(lambda: service.instrument(symbol))
+        return _inst(locked(lambda: service.source_for(symbol)), inst)
+
+    @app.get("/api/watchlist")
+    def get_watchlist() -> list[InstrumentOut]:
+        return [_inst(src, i) for src, i in locked(service.watchlist_details)]
+
+    @app.post("/api/watchlist")
+    def add_watchlist(body: SymbolIn) -> InstrumentOut:
+        inst = locked(lambda: service.add_to_watchlist(body.symbol))
+        return _inst(locked(lambda: service.source_for(inst.symbol)), inst)
+
+    @app.put("/api/watchlist")
+    def put_watchlist(body: SymbolsIn) -> list[str]:
+        locked(lambda: service.set_watchlist(body.symbols))
+        return locked(service.watchlist)
+
+    @app.delete("/api/watchlist/{symbol}")
+    def delete_watchlist(symbol: str) -> list[str]:
+        locked(lambda: service.remove_from_watchlist(symbol))
+        return locked(service.watchlist)
+
+    @app.post("/api/refresh")
+    def refresh(symbol: str) -> ReportOut:
+        r = locked(lambda: service.refresh(symbol))
+        return ReportOut(fetched=r.fetched, errors=r.errors)
+
+    @app.post("/api/collect")
+    def collect() -> ReportOut:
+        r = locked(service.collect)
+        return ReportOut(fetched=r.fetched, errors=r.errors)
+
+    @app.websocket("/api/live/{symbol}")
+    async def live_bars(ws: WebSocket, symbol: str, interval: str = "5m") -> None:
+        await ws.accept()
+        try:
+            iv = Interval.parse(interval)
+            source = locked(lambda: service.source_for(symbol))
+        except ChartAppError as exc:
+            await ws.close(code=4400, reason=str(exc)[:100])
+            return
+        if live is None or source != "binance":
+            await ws.close(code=4400, reason="Live-Kurse gibt es nur für Krypto")
+            return
+        try:
+            async for b in live.stream(symbol, iv):
+                await ws.send_json(_bar(b).model_dump())
+        except WebSocketDisconnect:  # pragma: no cover - Browser hat geschlossen
+            return
+        await ws.close()
+
+    if frontend_dir is not None and frontend_dir.is_dir():  # pragma: no cover
+        app.mount("/", StaticFiles(directory=frontend_dir, html=True), name="frontend")
+    return app

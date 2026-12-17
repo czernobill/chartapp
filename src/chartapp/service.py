@@ -128,6 +128,17 @@ class ChartService:
     def watchlist(self) -> list[str]:
         return self._repo.watchlist()
 
+    def watchlist_details(self) -> list[tuple[str, Instrument]]:
+        out = []
+        for sym in self._repo.watchlist():
+            inst = self._repo.get_instrument(sym) or self.instrument(sym)
+            out.append((self.source_for(sym), inst))
+        return out
+
+    def source_for(self, symbol: str) -> str:
+        sym = normalize_symbol(symbol)
+        return self._providers.for_symbol(sym, self._repo.source_of(sym))[0]
+
     def add_to_watchlist(self, symbol: str) -> Instrument:
         sym = normalize_symbol(symbol)
         source, provider = self._providers.for_symbol(sym, self._repo.source_of(sym))
