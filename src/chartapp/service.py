@@ -25,6 +25,7 @@ from chartapp.overlay import OverlayResult, build_overlay
 from chartapp.providers.router import ProviderRegistry
 from chartapp.resample import resample
 from chartapp.storage import Repository
+from chartapp.trades import Trade
 
 ADJUST_OPTIONS = ("split", "split_div")
 CURRENCY_OPTIONS = ("native", "EUR")
@@ -163,6 +164,20 @@ class ChartService:
 
     def storage_delete(self, key: str) -> None:
         self._repo.delete_value(key)
+
+    # --- Eigene Käufe und Verkäufe ---------------------------------------------
+
+    def trades(self, symbol: str) -> list[Trade]:
+        return self._repo.get_trades(symbol)
+
+    def add_trade(self, trade: Trade) -> int:
+        return self._repo.add_trade(trade)
+
+    def delete_trade(self, trade_id: int) -> None:
+        self._repo.delete_trade(trade_id)
+
+    def import_trades(self, trades: Sequence[Trade]) -> int:
+        return self._repo.import_trades(trades)
 
     # --- intern -----------------------------------------------------------
 

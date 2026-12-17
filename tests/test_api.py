@@ -188,7 +188,7 @@ def test_openapi_lists_all_endpoints(setup) -> None:  # type: ignore[no-untyped-
     assert paths == {"/api/health", "/api/bars", "/api/indicators", "/api/overlay",
                      "/api/instruments/search", "/api/instruments/{symbol}", "/api/watchlist",
                      "/api/watchlist/{symbol}", "/api/refresh", "/api/collect",
-                     "/api/storage/{key}"}
+                     "/api/storage/{key}", "/api/trades", "/api/trades/{trade_id}"}
 
 
 def test_storage_keeps_frontend_values(setup) -> None:  # type: ignore[no-untyped-def]
@@ -212,3 +212,20 @@ def test_bars_before_1970(setup) -> None:  # type: ignore[no-untyped-def]
     client, *_ = setup
     r = client.get("/api/bars", params={"symbol": "AAPL", "interval": "1d", "from": -10**9})
     assert r.status_code == 200
+
+
+def test_trades_endpoints(setup) -> None:  # type: ignore[no-untyped-def]
+    client, *_ = setup
+    r = client.post("/api/trades", json={"symbol": "aapl", "day": "2024-01-03", "side": "buy",
+                                         "quantity": 2, "price": 101.5, "currency": "USD"})
+    assert r.status_code == 200
+    tid = r.json()["id"]
+    body = client.get("/api/trades", params={"symbol": "AAPL"}).json()
+    assert body == [{"id": tid, "symbol": "AAPL", "day": "2024-01-03", "side": "buy",
+                     "quantity": 2.0, "price": 101.5, "currency": "USD", "fees": 0.0,
+                     "time": int(daily(2024, 1, 3).timestamp())}]
+    bad = client.post("/api/trades", json={"symbol": "AAPL", "day": "2024-01-03", "side": "x",
+                                           "quantity": 2, "price": 1, "currency": "USD"})
+    assert bad.status_code == 422
+    client.delete(f"/api/trades/{tid}")
+    assert client.get("/api/trades", params={"symbol": "AAPL"}).json() == []

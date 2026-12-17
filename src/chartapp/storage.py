@@ -16,6 +16,7 @@ import duckdb
 from chartapp.domain import ActionKind, AssetClass, Bar, CorporateAction, Instrument
 from chartapp.domain import normalize_symbol as norm
 from chartapp.providers.base import FetchResult
+from chartapp.trades import Trade
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS instruments (
@@ -28,6 +29,10 @@ CREATE TABLE IF NOT EXISTS actions (
     symbol VARCHAR, day DATE, kind VARCHAR, value DOUBLE, PRIMARY KEY (symbol, day, kind));
 CREATE TABLE IF NOT EXISTS watchlist (symbol VARCHAR PRIMARY KEY, position INTEGER);
 CREATE TABLE IF NOT EXISTS kv (key VARCHAR PRIMARY KEY, value VARCHAR);
+CREATE SEQUENCE IF NOT EXISTS trade_ids START 1;
+CREATE TABLE IF NOT EXISTS trades (
+    id BIGINT PRIMARY KEY DEFAULT nextval('trade_ids'), symbol VARCHAR, day DATE,
+    side VARCHAR, quantity DOUBLE, price DOUBLE, currency VARCHAR, fees DOUBLE);
 """
 
 
@@ -172,6 +177,36 @@ class Repository:
 
     def delete_value(self, key: str) -> None:
         self._db.execute("DELETE FROM kv WHERE key = ?", [key])
+
+
+    # --- Eigene Käufe und Verkäufe ---------------------------------------------
+
+    def add_trade(self, t: Trade) -> int:
+        row = self._db.execute(
+            "INSERT INTO trades (symbol, day, side, quantity, price, currency, fees)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            [t.symbol, t.day, t.side, t.quantity, t.price, t.currency, t.fees]).fetchone()
+        assert row is not None
+        return int(row[0])
+
+    def get_trades(self, symbol: str) -> list[Trade]:
+        rows = self._db.execute(
+            "SELECT id, symbol, day, side, quantity, price, currency, fees FROM trades"
+            " WHERE symbol = ? ORDER BY day, id", [norm(symbol)]).fetchall()
+        return [Trade(r[1], _as_date(r[2]), r[3], r[4], r[5], r[6], r[7], id=int(r[0]))
+                for r in rows]
+
+    def delete_trade(self, trade_id: int) -> None:
+        self._db.execute("DELETE FROM trades WHERE id = ?", [trade_id])
+
+    def import_trades(self, trades: Iterable[Trade]) -> int:
+        """Legt nur an, was noch nicht gespeichert ist; ein zweiter Import ändert nichts."""
+        added = 0
+        for t in trades:
+            if t not in self.get_trades(t.symbol):
+                self.add_trade(t)
+                added += 1
+        return added
 
 
 def _as_date(value: Any) -> date:

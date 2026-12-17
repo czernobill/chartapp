@@ -15,6 +15,7 @@ from chartapp.providers.router import ProviderRegistry
 from chartapp.providers.yahoo import YahooProvider
 from chartapp.service import ChartService
 from chartapp.storage import Repository
+from chartapp.trades import parse_trades_csv
 
 ServiceFactory = Callable[[Path], ChartService]
 
@@ -61,6 +62,10 @@ def _parser() -> argparse.ArgumentParser:
     bar_opts(i)
 
     sub.add_parser("collect", help="Tageskurse der Watchlist aktualisieren")
+
+    t = sub.add_parser("trades", help="eigene Käufe/Verkäufe importieren oder anzeigen")
+    t.add_argument("action", choices=["import", "list"])
+    t.add_argument("target", help="CSV-Datei (import) oder Symbol (list)")
 
     w = sub.add_parser("watchlist", help="Watchlist anzeigen oder ändern")
     w.add_argument("action", nargs="?", choices=["list", "add", "remove"], default="list")
@@ -139,6 +144,15 @@ def _run(svc: ChartService, args: argparse.Namespace) -> int:
             print(f"{sym}: {n} Kerzen")
         for sym, err in report.errors.items():
             print(f"{sym}: FEHLER {err}", file=sys.stderr)
+    elif args.cmd == "trades":
+        if args.action == "import":
+            text = Path(args.target).read_text(encoding="utf-8-sig")
+            added = svc.import_trades(parse_trades_csv(text))
+            print(f"{added} neue Käufe/Verkäufe gespeichert")
+        else:
+            for tr in svc.trades(args.target):
+                print(f"{tr.day.isoformat()}  {tr.side:<4} {tr.quantity:>8g} x "
+                      f"{_fmt(tr.price)} {tr.currency}  Gebühren {_fmt(tr.fees)}")
     elif args.cmd == "watchlist":
         if args.action == "add" and args.symbol:
             svc.add_to_watchlist(args.symbol)

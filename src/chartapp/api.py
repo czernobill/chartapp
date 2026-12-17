@@ -9,7 +9,7 @@ import json
 import re
 import threading
 from collections.abc import AsyncIterator, Callable, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -22,6 +22,7 @@ from pydantic import BaseModel
 from chartapp.domain import Bar, DomainError, Instrument, Interval
 from chartapp.errors import ChartAppError, ProviderError, SymbolNotFound
 from chartapp.service import ChartService
+from chartapp.trades import Trade
 
 DEV_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
 
@@ -89,6 +90,21 @@ class ReportOut(BaseModel):
 
 class ValueIO(BaseModel):
     value: str | None
+
+
+class TradeIn(BaseModel):
+    symbol: str
+    day: date
+    side: str
+    quantity: float
+    price: float
+    currency: str
+    fees: float = 0.0
+
+
+class TradeOut(TradeIn):
+    id: int
+    time: int
 
 
 class SymbolIn(BaseModel):
@@ -251,6 +267,27 @@ def create_app(service: ChartService, live: LiveSource | None = None,
         k = _key(key)
         locked(lambda: service.storage_delete(k))
         return ValueIO(value=None)
+
+    @app.get("/api/trades")
+    def get_trades(symbol: str) -> list[TradeOut]:
+        out = []
+        for t in locked(lambda: service.trades(symbol)):
+            when = datetime(t.day.year, t.day.month, t.day.day, tzinfo=UTC)
+            out.append(TradeOut(id=t.id or 0, symbol=t.symbol, day=t.day, side=t.side,
+                                quantity=t.quantity, price=t.price, currency=t.currency,
+                                fees=t.fees, time=int(when.timestamp())))
+        return out
+
+    @app.post("/api/trades")
+    def post_trade(body: TradeIn) -> dict[str, int]:
+        trade = Trade(body.symbol, body.day, body.side, body.quantity, body.price,
+                      body.currency, body.fees)
+        return {"id": locked(lambda: service.add_trade(trade))}
+
+    @app.delete("/api/trades/{trade_id}")
+    def delete_trade(trade_id: int) -> dict[str, int]:
+        locked(lambda: service.delete_trade(trade_id))
+        return {"id": trade_id}
 
     @app.websocket("/api/live/{symbol}")
     async def live_bars(ws: WebSocket, symbol: str, interval: str = "5m") -> None:

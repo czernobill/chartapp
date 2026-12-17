@@ -76,3 +76,14 @@ def test_default_database_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
 def test_build_service_uses_real_providers(tmp_path: Path) -> None:
     svc = cli.build_service(tmp_path / "db.duckdb")
     assert svc.watchlist() == []
+
+
+def test_import_trades_command(svc: ChartService, capsys: pytest.CaptureFixture[str],
+                               tmp_path: Path) -> None:
+    f = tmp_path / "t.csv"
+    f.write_text("symbol;date;side;quantity;price;currency;fees\n"
+                 "AAPL;03.01.24;buy;2;101,50;USD;0\n", encoding="utf-8")
+    assert run(svc, "trades", "import", str(f)) == 0
+    assert "1 neue Käufe/Verkäufe" in capsys.readouterr().out
+    assert run(svc, "trades", "list", "AAPL") == 0
+    assert "2024-01-03" in capsys.readouterr().out
