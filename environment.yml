@@ -1,0 +1,25 @@
+name: chartapp
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - numpy
+  - pandas
+  - python-duckdb
+  - fastapi
+  - uvicorn
+  - httpx
+  - yfinance
+  - websockets
+  - pytest
+  - pytest-cov
+  - hypothesis
+  - respx
+  - ruff
+  - mypy
+  - pandas-stubs
+  - pre-commit
+  - nodejs=22
+  - pip
+  - pip:
+      - -e .

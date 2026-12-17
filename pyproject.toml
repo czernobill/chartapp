@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chartapp"
+version = "0.1.0"
+description = "Lokale Chart-App für Aktien, Indizes und Krypto (Backend)"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy",
+    "pandas",
+    "duckdb",
+    "fastapi",
+    "uvicorn",
+    "httpx",
+    "yfinance",
+    "websockets",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-cov", "hypothesis", "respx", "ruff", "mypy", "pre-commit"]
+
+[project.scripts]
+chartapp = "chartapp.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not live' --strict-markers"
+markers = ["live: ruft echte Datenquellen im Internet auf (nur mit -m live)"]
+
+[tool.coverage.run]
+source = ["chartapp"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+exclude_also = ["if __name__ == .__main__.:", "raise NotImplementedError", "\\.\\.\\."]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+mypy_path = "src"
+packages = ["chartapp"]
+
+[[tool.mypy.overrides]]
+module = ["yfinance.*", "duckdb.*"]
+ignore_missing_imports = true
