@@ -153,6 +153,17 @@ class ChartService:
     def set_watchlist(self, symbols: Sequence[str]) -> None:
         self._repo.set_watchlist(symbols)
 
+    # --- Ablage für die Oberfläche ------------------------------------------
+
+    def storage_get(self, key: str) -> str | None:
+        return self._repo.get_value(key)
+
+    def storage_set(self, key: str, value: str) -> None:
+        self._repo.set_value(key, value)
+
+    def storage_delete(self, key: str) -> None:
+        self._repo.delete_value(key)
+
     # --- intern -----------------------------------------------------------
 
     def _daily(self, sym: str) -> _Daily:

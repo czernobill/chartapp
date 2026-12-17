@@ -97,3 +97,31 @@ def test_data_survives_reopening_the_file(tmp_path: Path) -> None:
     assert len(r2.get_bars("AAPL")) == 2
     assert r2.watchlist() == ["AAPL"]
     r2.close()
+
+
+def test_dates_before_1970_round_trip(repo: Repository) -> None:
+    # S&P 500 reicht bis 1927 zurück; unter Windows scheitert datetime.fromtimestamp
+    # an negativen Zeitstempeln, daher darf der Speicher es nicht benutzen.
+    bars = make_bars(daily(1927, 12, 30), [17.66, 17.76])
+    repo.upsert_bars("^GSPC", bars)
+    assert repo.get_bars("^GSPC") == bars
+    assert repo.last_bar_ts("^GSPC") == daily(1927, 12, 31)
+
+
+def test_storage_never_uses_fromtimestamp() -> None:
+    import inspect
+
+    import chartapp.api
+    import chartapp.storage
+
+    for mod in (chartapp.storage, chartapp.api):
+        assert "fromtimestamp" not in inspect.getsource(mod)
+
+
+def test_key_value_store_for_the_frontend(repo: Repository) -> None:
+    assert repo.get_value("oc_drawings_AAPL") is None
+    repo.set_value("oc_drawings_AAPL", '[{"id": "a"}]')
+    repo.set_value("oc_drawings_AAPL", '[{"id": "b"}]')
+    assert repo.get_value("oc_drawings_AAPL") == '[{"id": "b"}]'
+    repo.delete_value("oc_drawings_AAPL")
+    assert repo.get_value("oc_drawings_AAPL") is None

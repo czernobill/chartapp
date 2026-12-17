@@ -7,7 +7,7 @@ Zeitstempel liegen als Unix-Sekunden (UTC) vor.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS bars_daily (
 CREATE TABLE IF NOT EXISTS actions (
     symbol VARCHAR, day DATE, kind VARCHAR, value DOUBLE, PRIMARY KEY (symbol, day, kind));
 CREATE TABLE IF NOT EXISTS watchlist (symbol VARCHAR PRIMARY KEY, position INTEGER);
+CREATE TABLE IF NOT EXISTS kv (key VARCHAR PRIMARY KEY, value VARCHAR);
 """
 
 
@@ -34,8 +35,12 @@ def _ts(dt: datetime) -> int:
     return int(dt.timestamp())
 
 
+EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
 def _dt(sec: int) -> datetime:
-    return datetime.fromtimestamp(sec, tz=UTC)
+    # Reine Arithmetik: unter Windows scheitert die Umwandlung negativer Zeitstempel.
+    return EPOCH + timedelta(seconds=sec)
 
 
 class Repository:
@@ -154,6 +159,19 @@ class Repository:
 
     def remove_from_watchlist(self, symbol: str) -> None:
         self.set_watchlist([s for s in self.watchlist() if s != norm(symbol)])
+
+
+    # --- Ablage für die Oberfläche (Zeichnungen, Vorlagen) -----------------
+
+    def get_value(self, key: str) -> str | None:
+        row = self._db.execute("SELECT value FROM kv WHERE key = ?", [key]).fetchone()
+        return None if row is None else str(row[0])
+
+    def set_value(self, key: str, value: str) -> None:
+        self._db.execute("INSERT OR REPLACE INTO kv VALUES (?, ?)", [key, value])
+
+    def delete_value(self, key: str) -> None:
+        self._db.execute("DELETE FROM kv WHERE key = ?", [key])
 
 
 def _as_date(value: Any) -> date:

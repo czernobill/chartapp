@@ -187,4 +187,28 @@ def test_openapi_lists_all_endpoints(setup) -> None:  # type: ignore[no-untyped-
     paths = set(client.get("/openapi.json").json()["paths"])
     assert paths == {"/api/health", "/api/bars", "/api/indicators", "/api/overlay",
                      "/api/instruments/search", "/api/instruments/{symbol}", "/api/watchlist",
-                     "/api/watchlist/{symbol}", "/api/refresh", "/api/collect"}
+                     "/api/watchlist/{symbol}", "/api/refresh", "/api/collect",
+                     "/api/storage/{key}"}
+
+
+def test_storage_keeps_frontend_values(setup) -> None:  # type: ignore[no-untyped-def]
+    client, repo, _ = setup
+    assert client.get("/api/storage/oc_drawings_AAPL").json() == {"value": None}
+    r = client.put("/api/storage/oc_drawings_AAPL", json={"value": '[{"id": "x"}]'})
+    assert r.status_code == 200
+    assert client.get("/api/storage/oc_drawings_AAPL").json() == {"value": '[{"id": "x"}]'}
+    assert repo.get_value("oc_drawings_AAPL") == '[{"id": "x"}]'
+    client.delete("/api/storage/oc_drawings_AAPL")
+    assert client.get("/api/storage/oc_drawings_AAPL").json() == {"value": None}
+
+
+def test_storage_rejects_odd_keys(setup) -> None:  # type: ignore[no-untyped-def]
+    client, *_ = setup
+    assert client.get("/api/storage/" + "x" * 300).status_code == 422
+    assert client.put("/api/storage/a%20b", json={"value": "1"}).status_code == 422
+
+
+def test_bars_before_1970(setup) -> None:  # type: ignore[no-untyped-def]
+    client, *_ = setup
+    r = client.get("/api/bars", params={"symbol": "AAPL", "interval": "1d", "from": -10**9})
+    assert r.status_code == 200

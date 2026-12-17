@@ -6,9 +6,10 @@ Zeiten sind Unix-Sekunden (UTC), wie sie TradingView Lightweight Charts erwartet
 from __future__ import annotations
 
 import json
+import re
 import threading
 from collections.abc import AsyncIterator, Callable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -86,6 +87,10 @@ class ReportOut(BaseModel):
     errors: dict[str, str]
 
 
+class ValueIO(BaseModel):
+    value: str | None
+
+
 class SymbolIn(BaseModel):
     symbol: str
 
@@ -104,8 +109,19 @@ def _inst(source: str, i: Instrument) -> InstrumentOut:
                          currency=i.currency, exchange=i.exchange, source=source)
 
 
+EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+_KEY_RE = re.compile(r"^[A-Za-z0-9_.:^=\-]{1,200}$")
+
+
 def _when(sec: int | None) -> datetime | None:
-    return None if sec is None else datetime.fromtimestamp(sec, tz=UTC)
+    # Reine Arithmetik: unter Windows scheitert die Umwandlung negativer Zeitstempel.
+    return None if sec is None else EPOCH + timedelta(seconds=sec)
+
+
+def _key(key: str) -> str:
+    if not _KEY_RE.fullmatch(key):
+        raise DomainError(f"Ungültiger Schlüssel {key[:40]!r}")
+    return key
 
 
 def create_app(service: ChartService, live: LiveSource | None = None,
@@ -214,6 +230,27 @@ def create_app(service: ChartService, live: LiveSource | None = None,
     def collect() -> ReportOut:
         r = locked(service.collect)
         return ReportOut(fetched=r.fetched, errors=r.errors)
+
+    @app.get("/api/storage/{key}")
+    def get_value(key: str) -> ValueIO:
+        k = _key(key)
+        return ValueIO(value=locked(lambda: service.storage_get(k)))
+
+    @app.put("/api/storage/{key}")
+    def put_value(key: str, body: ValueIO) -> ValueIO:
+        k = _key(key)
+        if body.value is None:
+            locked(lambda: service.storage_delete(k))
+        else:
+            value = body.value
+            locked(lambda: service.storage_set(k, value))
+        return body
+
+    @app.delete("/api/storage/{key}")
+    def delete_value(key: str) -> ValueIO:
+        k = _key(key)
+        locked(lambda: service.storage_delete(k))
+        return ValueIO(value=None)
 
     @app.websocket("/api/live/{symbol}")
     async def live_bars(ws: WebSocket, symbol: str, interval: str = "5m") -> None:
