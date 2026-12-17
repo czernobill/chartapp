@@ -57,13 +57,16 @@ Datei `.env.local` mit diesem Inhalt anlegen (wird von Git ignoriert):
 
 ```
 VITE_ADAPTER=chartapp
-# optional:
-# VITE_CHARTAPP_ADJUST=split_div
-# VITE_CHARTAPP_CURRENCY=EUR
 ```
 
 Dann `npm run dev` und http://localhost:5173 öffnen. Über das Suchfeld der Watchlist findet
 das Backend neue Symbole (z. B. „Apple“, „DAX“, „BTC“); ein Klick fügt sie hinzu.
+
+In der Toolbar: `Candles`/`Line` schaltet zwischen Kerzen und Linie, `Log` die logarithmische
+Skala, `Div` die Dividendenbereinigung, `EUR` die Umrechnung in Euro und `Compare` legt weitere
+Ticker in Prozent über den Chart. Unter `Indicators` hat jeder aktive Indikator Felder für seine
+Parameter (SMA und EMA mit bis zu drei Perioden, 0 schaltet eine aus). Zeichnungen und
+Einstellungen bleiben nach einem Neuladen erhalten.
 
 Alternativ alles über einen Port: in OpenCharts `npm run build` (mit `VITE_ADAPTER=chartapp` in
 `.env.local`), dann `chartapp serve --frontend D:\programming\OpenCharts\dist`.
@@ -75,7 +78,7 @@ Alternativ alles über einen Port: in OpenCharts `npm run build` (mit `VITE_ADAP
 | 1 | `domain.py` | Bar, Instrument, Interval, Series, CorporateAction |
 | 2 | `providers/` | YahooProvider, BinanceProvider, BinanceLive, Router |
 | 3 | `storage.py`, `collector.py`, `adjust.py`, `gaps.py` | DuckDB, Sammeljob, Bereinigung, Lücken |
-| 4 | `indicators.py` | SMA, EMA, MACD, RSI, Slow Stochastic, Awesome Oscillator |
+| 4 | `indicators.py` | SMA, EMA, MACD, RSI, Slow Stochastic, Awesome Oscillator (auch in Prozent) |
 | 5 | `service.py`, `resample.py`, `fx.py`, `overlay.py` | ChartService, Woche/Monat/Jahr, Euro, Overlay |
 | 6 | `api.py`, `cli.py` | FastAPI (`/api/...`, WebSocket `/api/live/{symbol}`), Kommandozeile |
 
